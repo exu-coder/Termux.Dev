@@ -15,6 +15,7 @@ import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
 import android.os.IBinder;
 import android.provider.Settings;
+import android.util.DisplayMetrics;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
@@ -32,19 +33,24 @@ import com.termux.R;
  */
 public class TermuxOverlayService extends Service {
     private static final String CHANNEL_ID = "termux_overlay_channel";
-    private static final int NOTIFICATION_ID = 1337;
+    private static final int NOTIFICATION_ID = 1338;
 
     private WindowManager windowManager;
     private ImageView overlayView;
 
-    @SuppressLint("ClickableViewAccessibility")
     @Override
     public void onCreate() {
         super.onCreate();
-
         createNotificationChannel();
         startForeground(NOTIFICATION_ID, buildNotification());
+        attachOverlayIfPermitted();
+    }
 
+    @SuppressLint("ClickableViewAccessibility")
+    private void attachOverlayIfPermitted() {
+        if (overlayView != null) {
+            return;
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(this)) {
             return;
         }
@@ -54,11 +60,14 @@ public class TermuxOverlayService extends Service {
             return;
         }
 
-        float density = getResources().getDisplayMetrics().density;
+        DisplayMetrics metrics = getResources().getDisplayMetrics();
+        float density = metrics.density;
         int sizePx = Math.round(29 * density);
+        int borderPx = Math.max(1, Math.round(1.5f * density));
 
         overlayView = new ImageView(this);
         overlayView.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        overlayView.setPadding(borderPx, borderPx, borderPx, borderPx);
 
         Bitmap avatarBitmap = BitmapFactory.decodeResource(getResources(), R.drawable.ic_overlay_avatar);
         if (avatarBitmap != null) {
@@ -71,8 +80,12 @@ public class TermuxOverlayService extends Service {
 
         GradientDrawable ovalBackground = new GradientDrawable();
         ovalBackground.setShape(GradientDrawable.OVAL);
-        ovalBackground.setColor(Color.TRANSPARENT);
+        ovalBackground.setColor(0xCC111111);
+        ovalBackground.setStroke(borderPx, 0xAAFFFFFF);
         overlayView.setBackground(ovalBackground);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+            overlayView.setElevation(6 * density);
+        }
 
         int layoutType = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
             ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
@@ -86,14 +99,15 @@ public class TermuxOverlayService extends Service {
             PixelFormat.TRANSLUCENT
         );
         params.gravity = Gravity.TOP | Gravity.START;
-        params.x = 0;
-        params.y = Math.round(100 * density);
+        params.x = Math.max(0, metrics.widthPixels - sizePx - Math.round(12 * density));
+        params.y = metrics.heightPixels / 3;
 
         overlayView.setOnTouchListener(new View.OnTouchListener() {
             private int initialX;
             private int initialY;
             private float initialTouchX;
             private float initialTouchY;
+            private boolean moved;
 
             @Override
             public boolean onTouch(View v, MotionEvent event) {
@@ -103,12 +117,25 @@ public class TermuxOverlayService extends Service {
                         initialY = params.y;
                         initialTouchX = event.getRawX();
                         initialTouchY = event.getRawY();
+                        moved = false;
                         return true;
                     case MotionEvent.ACTION_MOVE:
-                        params.x = initialX + (int) (event.getRawX() - initialTouchX);
-                        params.y = initialY + (int) (event.getRawY() - initialTouchY);
+                        float dx = event.getRawX() - initialTouchX;
+                        float dy = event.getRawY() - initialTouchY;
+                        if (Math.abs(dx) > 6 || Math.abs(dy) > 6) {
+                            moved = true;
+                        }
+                        params.x = initialX + (int) dx;
+                        params.y = initialY + (int) dy;
                         if (windowManager != null && overlayView != null) {
                             windowManager.updateViewLayout(overlayView, params);
+                        }
+                        return true;
+                    case MotionEvent.ACTION_UP:
+                        if (!moved) {
+                            Intent launchIntent = new Intent(TermuxOverlayService.this, TermuxActivity.class);
+                            launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+                            startActivity(launchIntent);
                         }
                         return true;
                     default:
@@ -158,6 +185,7 @@ public class TermuxOverlayService extends Service {
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
+        attachOverlayIfPermitted();
         return START_STICKY;
     }
 

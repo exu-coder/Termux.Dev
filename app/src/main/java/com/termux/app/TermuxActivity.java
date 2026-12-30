@@ -222,12 +222,7 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
                     Uri.parse("package:" + getPackageName()));
                 startActivity(intent);
             } else {
-                Intent overlayIntent = new Intent(this, TermuxOverlayService.class);
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    startForegroundService(overlayIntent);
-                } else {
-                    startService(overlayIntent);
-                }
+                startOverlayService();
             }
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -333,6 +328,10 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
         Logger.logVerbose(LOG_TAG, "onResume");
 
         if (mIsInvalidState) return;
+
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(this)) {
+            startOverlayService();
+        }
 
         if (mTermuxTerminalSessionActivityClient != null)
             mTermuxTerminalSessionActivityClient.onResume();
@@ -505,6 +504,15 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
     }
 
 
+
+    private void startOverlayService() {
+        Intent overlayIntent = new Intent(this, TermuxOverlayService.class);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            startForegroundService(overlayIntent);
+        } else {
+            startService(overlayIntent);
+        }
+    }
 
     private void setTermuxTerminalViewAndClients() {
         // Set termux terminal view and session clients
